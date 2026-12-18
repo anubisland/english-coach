@@ -18,10 +18,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ANDROID = join(ROOT, 'android');
 const SDK = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT
   || join(homedir(), 'AppData', 'Local', 'Android', 'Sdk');
-/* دليل المفاتيح: خارج المستودع دائماً، بصلاحيّات 700. */
-const KEYDIR = join(homedir(), '.config', 'english-coach');
+/* دليل المفاتيح: خارج المستودع دائماً، بصلاحيّات 700. وفي CI يُشير
+   ENGLISH_COACH_KEYDIR إلى دليلٍ مؤقّت يُكتب فيه المفتاح من الأسرار. */
+const KEYDIR = process.env.ENGLISH_COACH_KEYDIR || join(homedir(), '.config', 'english-coach');
 
-const release = process.argv.includes('--release');
+/* --aab: حزمة Google Play (bundleRelease). وهي موقّعة دائماً: Play يرفض
+   غير الموقَّع، وأوّلُ رفعٍ يثبّت مفتاحَ الرفع إلى الأبد. */
+const aab = process.argv.includes('--aab');
+const release = aab || process.argv.includes('--release');
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, {stdio: 'inherit', shell: true, cwd: ROOT, ...opts});
@@ -145,7 +149,7 @@ async function main() {
   if (release) await signingConfig(gradle);
 
   console.log('— gradle —');
-  const task = release ? 'assembleRelease' : 'assembleDebug';
+  const task = aab ? 'bundleRelease' : release ? 'assembleRelease' : 'assembleDebug';
   /* بالمسار الكامل: الصدفة هنا قد تكون bash أو cmd، ولا يبحث كلاهما في
      دليل العمل بالطريقة نفسها. */
   const wrapper = join(ANDROID, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
@@ -168,12 +172,28 @@ async function main() {
   run('"' + wrapper + '"', [task, ...args],
     {cwd: ANDROID, env: opts.env});
 
+  if (aab) return finishBundle(v);
+
   const out = join(ANDROID, 'app', 'build', 'outputs', 'apk',
     release ? 'release' : 'debug', 'app-' + (release ? 'release' : 'debug') + '.apk');
   if (!existsSync(out)) { console.error('✗ لم يُنتَج APK'); process.exit(1) }
   if (release) await verifySigned(out);
 
   const dest = join(ROOT, 'english-coach-' + v.name + (release ? '' : '-debug') + '.apk');
+  await cp(out, dest);
+  console.log('\n✓ ' + dest);
+}
+
+/* الـAAB لا يفحصه apksigner، فيُفحص بـ keytool: موقَّعٌ، وليس بمفتاح
+   التصحيح العامّ. */
+async function finishBundle(v) {
+  const out = join(ANDROID, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab');
+  if (!existsSync(out)) { console.error('✗ لم يُنتَج AAB'); process.exit(1) }
+  const r = spawnSync('keytool', ['-printcert', '-jarfile', out], {encoding: 'utf8'});
+  const txt = (r.stdout || '') + (r.stderr || '');
+  if (r.status !== 0 || !/SHA256:/i.test(txt)) { console.error('✗ الـAAB غير موقَّع:\n' + txt); process.exit(1) }
+  if (/CN=Android Debug/i.test(txt)) { console.error('✗ الـAAB موقَّع بمفتاح التصحيح'); process.exit(1) }
+  const dest = join(ROOT, 'english-coach-' + v.name + '.aab');
   await cp(out, dest);
   console.log('\n✓ ' + dest);
 }

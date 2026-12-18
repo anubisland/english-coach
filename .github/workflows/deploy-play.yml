@@ -1,0 +1,169 @@
+name: Deploy Android to Google Play
+
+# Modeled on anubisland/Weekly-Schedule deploy-play.yml. Dispatch-only: a release
+# is a deliberate act, and nothing else in this repo owns a tag path. Linux
+# runner (1x) - nothing in an AAB build needs macOS.
+#
+# Secrets travel as `env:` and are never interpolated into a `run:` command
+# line. The keystore is written to $RUNNER_TEMP and removed at the end.
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Play track to publish to'
+        required: true
+        default: 'internal'
+        type: choice
+        options: [internal, alpha, beta]
+      build_only:
+        description: 'Build and attach the AAB without uploading. Needed for the first release, which Play requires you to upload by hand.'
+        required: false
+        default: true
+        type: boolean
+      status:
+        description: 'Release status on that track'
+        required: true
+        default: 'completed'
+        type: choice
+        options: [completed, draft]
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: deploy-play-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # versionCode is the commit count (scripts/build-apk.mjs), which a
+          # shallow clone would make smaller than the last upload.
+          fetch-depth: 0
+
+      - name: Verify signing and publishing secrets are present
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+        run: |
+          required="ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD"
+          [ "$BUILD_ONLY" = "true" ] || required="$required PLAY_SERVICE_ACCOUNT_JSON"
+          missing=""
+          for name in $required; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            echo "See docs/RELEASE_SETUP.md for how to create each one."
+            exit 1
+          fi
+          [ "$BUILD_ONLY" = "true" ] && exit 0
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" | node -e \
+            'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);
+             if(!j.client_email||!j.private_key)throw new Error("not a service account key")})' \
+            || { echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not a valid service account key"; exit 1; }
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Capacitor 7 compiles with Java 21 (build-apk.mjs enforces JAVA_MIN = 21).
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407  # v3
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      # build-apk.mjs reads the key from ENGLISH_COACH_KEYDIR in the same
+      # layout make-keystore.mjs creates locally.
+      - name: Decode upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYDIR="$RUNNER_TEMP/keys"
+          umask 077
+          mkdir -p "$KEYDIR"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYDIR/release.keystore"
+          {
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+          } > "$KEYDIR/keystore.properties"
+          keytool -list -keystore "$KEYDIR/release.keystore" \
+                  -alias "$ANDROID_KEY_ALIAS" \
+                  -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
+          echo "ENGLISH_COACH_KEYDIR=$KEYDIR" >> "$GITHUB_ENV"
+          echo "Keystore decoded and readable."
+
+      # Also checks the AAB is signed and not with the Android debug key.
+      - name: Build release AAB
+        run: npm run aab
+
+      - name: Upload AAB as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload to Google Play
+        if: ${{ !inputs.build_only }}
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5  # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: org.elwazir.englishcoach
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ inputs.track }}
+          status: ${{ inputs.status }}
+
+      - name: Report what happened
+        if: success()
+        env:
+          TRACK: ${{ inputs.track }}
+          STATUS: ${{ inputs.status }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          {
+            if [ "$BUILD_ONLY" = "true" ]; then
+              echo "### Built, NOT published"
+              echo "- versionName: \`$VERSION\`"
+              echo "- Download \`android-release-aab\` from [this run]($RUN_URL) and upload it by hand in Play Console."
+            else
+              echo "### Published to Play"
+              echo "- versionName: \`$VERSION\`, track: \`$TRACK\` ($STATUS)"
+              [ "$STATUS" = "draft" ] && echo "- **draft - this did NOT reach any tester.** Promote it in Play Console."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
