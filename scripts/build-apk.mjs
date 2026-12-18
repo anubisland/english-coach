@@ -192,7 +192,15 @@ async function finishBundle(v) {
   const r = spawnSync('keytool', ['-printcert', '-jarfile', out], {encoding: 'utf8'});
   const txt = (r.stdout || '') + (r.stderr || '');
   if (r.status !== 0 || !/SHA256:/i.test(txt)) { console.error('✗ الـAAB غير موقَّع:\n' + txt); process.exit(1) }
-  if (/CN=Android Debug/i.test(txt)) { console.error('✗ الـAAB موقَّع بمفتاح التصحيح'); process.exit(1) }
+  /* ولا يكفي «موقَّعٌ بغير مفتاح التصحيح»: أوّلُ رفعٍ يثبّت مفتاحَه، فيُقارَن
+     ببصمة مفتاح الرفع المحفوظة في المستودع — وهي عامّةٌ وليست سرّاً. */
+  const want = (await readFile(join(ROOT, 'scripts', 'upload-cert.sha256'), 'utf8')).trim().toUpperCase();
+  const got = (txt.match(/SHA256:\s*([0-9A-F:]{95})/i)?.[1] || '').toUpperCase();
+  if (got !== want) {
+    console.error('✗ الـAAB موقَّع بمفتاحٍ غير مفتاح الرفع:\n  المتوقَّع ' + want + '\n  الموجود  ' + (got || 'لا شيء'));
+    process.exit(1);
+  }
+  console.log('  بصمة مفتاح الرفع مطابقة');
   const dest = join(ROOT, 'english-coach-' + v.name + '.aab');
   await cp(out, dest);
   console.log('\n✓ ' + dest);

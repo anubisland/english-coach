@@ -44,6 +44,14 @@ jobs:
       contents: read
 
     steps:
+      # versionCode is the commit count, so a release from any other branch can
+      # go backwards and pin a regressed build for manual upload.
+      - name: Releases come from main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main, not $GITHUB_REF."
+          exit 1
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -161,7 +169,7 @@ jobs:
             else
               echo "### Published to Play"
               echo "- versionName: \`$VERSION\`, track: \`$TRACK\` ($STATUS)"
-              [ "$STATUS" = "draft" ] && echo "- **draft - this did NOT reach any tester.** Promote it in Play Console."
+              if [ "$STATUS" = "draft" ]; then echo "- **draft - this did NOT reach any tester.** Promote it in Play Console."; fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
