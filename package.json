@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node tests/app.test.js && node tests/assets.test.js && node tests/apk.test.mjs",
     "stage": "node scripts/stage-web.mjs",
-    "apk": "node scripts/build-apk.mjs"
+    "apk": "node scripts/build-apk.mjs",
+    "aab": "node scripts/build-apk.mjs --aab"
   },
   "devDependencies": {
     "@capacitor/android": "7.6.9",
