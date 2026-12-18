@@ -7,6 +7,10 @@
 - النشر: https://anubisland.github.io/english-coach/ (المستودع: anubisland/english-coach، فرع main، Pages من / root)
 - المعاينة: https://claude.ai/artifact/LAT8MT5YLfRKjepfMueuMi
 
+## Hosting
+
+Served at https://english.elwazir.org/ (self-hosted). Deploy with `scripts/deploy_elwazir.sh` (static files, no build; same file list as `scripts/stage-web.mjs` plus `sw.js`).
+
 ## كيف تشغّل المشروع محلياً
 
 المشروع صار وحدات ES، والمتصفح يرفض تحميلها من `file://` لأسباب أمنية.
