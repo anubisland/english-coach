@@ -153,7 +153,15 @@ async function main() {
   const cur = Number(varsText.match(/minSdkVersion = (\d+)/)?.[1]);
   if (!cur) { console.error('✗ لم أجد minSdkVersion في variables.gradle'); process.exit(1) }
   // Only ever raise the floor; a newer Capacitor template may already be higher.
-  if (cur < 24) await writeFile(vars, varsText.replace(/minSdkVersion = \d+/g, 'minSdkVersion = 24'));
+  let varsOut = cur < 24 ? varsText.replace(/minSdkVersion = \d+/g, 'minSdkVersion = 24') : varsText;
+  // Play requires new apps to target API 36; raise compile/target SDK, never lower.
+  for (const key of ['compileSdkVersion', 'targetSdkVersion']) {
+    const re = new RegExp(key + ' = (\\d+)', 'g');
+    const sdk = Number(varsOut.match(new RegExp(key + ' = (\\d+)'))?.[1]);
+    if (!sdk) { console.error('✗ لم أجد ' + key + ' في variables.gradle'); process.exit(1) }
+    if (sdk < 36) varsOut = varsOut.replace(re, key + ' = 36');
+  }
+  if (varsOut !== varsText) await writeFile(vars, varsOut);
 
   if (release) await signingConfig(gradle);
 
