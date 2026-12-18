@@ -146,6 +146,12 @@ async function main() {
     { console.error('✗ النسخة لم تُكتب كما أردنا'); process.exit(1) }
   console.log('  النسخة ' + v.name + ' (' + v.code + ')');
 
+  /* Play's automatic protection needs minSdk 24 or higher; Capacitor 7's
+     template ships 23. */
+  const vars = join(ANDROID, 'variables.gradle');
+  await writeFile(vars, must(await readFile(vars, 'utf8'),
+    /minSdkVersion = \d+/, 'minSdkVersion = 24', 'minSdkVersion'));
+
   if (release) await signingConfig(gradle);
 
   console.log('— gradle —');
