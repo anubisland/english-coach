@@ -34,7 +34,8 @@ defaults:
 
 concurrency:
   group: deploy-play-${{ github.ref }}
-  cancel-in-progress: true
+  # false: cancelling mid-upload could leave a half-made Play edit.
+  cancel-in-progress: false
 
 jobs:
   deploy:
