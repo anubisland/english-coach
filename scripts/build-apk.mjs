@@ -149,8 +149,11 @@ async function main() {
   /* Play's automatic protection needs minSdk 24 or higher; Capacitor 7's
      template ships 23. */
   const vars = join(ANDROID, 'variables.gradle');
-  await writeFile(vars, must(await readFile(vars, 'utf8'),
-    /minSdkVersion = \d+/, 'minSdkVersion = 24', 'minSdkVersion'));
+  const varsText = await readFile(vars, 'utf8');
+  const cur = Number(varsText.match(/minSdkVersion = (\d+)/)?.[1]);
+  if (!cur) { console.error('✗ لم أجد minSdkVersion في variables.gradle'); process.exit(1) }
+  // Only ever raise the floor; a newer Capacitor template may already be higher.
+  if (cur < 24) await writeFile(vars, varsText.replace(/minSdkVersion = \d+/g, 'minSdkVersion = 24'));
 
   if (release) await signingConfig(gradle);
 
