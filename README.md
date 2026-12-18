@@ -4,12 +4,12 @@
 ملف واحد: `index.html` (HTML + CSS + JavaScript بدون مكتبات أو خادم).
 
 ## الرابط الحالي
-- النشر: https://anubisland.github.io/english-coach/ (المستودع: anubisland/english-coach، فرع main، Pages من / root)
+- النشر: https://english.elwazir.org/ (المستودع: anubisland/english-coach، فرع main؛ انظر «Hosting» أدناه)
 - المعاينة: https://claude.ai/artifact/LAT8MT5YLfRKjepfMueuMi
 
 ## Hosting
 
-Served at https://english.elwazir.org/ (self-hosted). Deploy with `scripts/deploy_elwazir.sh` (static files, no build; same file list as `scripts/stage-web.mjs` plus `sw.js`).
+Served at https://english.elwazir.org/ (self-hosted). Deploy with `scripts/deploy_elwazir.sh` from an up-to-date `main` (static files, no build; same file list as `scripts/stage-web.mjs` plus `sw.js`).
 
 ## كيف تشغّل المشروع محلياً
 
@@ -20,7 +20,7 @@ Served at https://english.elwazir.org/ (self-hosted). Deploy with `scripts/deplo
 npx --yes serve .
 ```
 
-ثم افتح العنوان الذي يطبعه. النشر على GitHub Pages لا يتأثر إطلاقاً.
+ثم افتح العنوان الذي يطبعه. الاختبارات: `npm ci && npm test`.
 
 ### الملاحظة القديمة
 افتح `index.html` في Chrome أو Edge مباشرة. التعرف على الصوت يعمل في Chrome/Edge فقط، ويحتاج إلى https أو localhost (على GitHub Pages يعمل).
