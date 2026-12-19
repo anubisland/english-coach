@@ -132,6 +132,25 @@ export async function push(S) {
   return {ok: true};
 }
 
+/* حذفُ نسخة الوسيط لصاحب الرمز. والقواعدُ تأذن به بالرمز وحده كما
+   تأذن بالقراءة والكتابة — فمن عرف الرمز كان قادراً على الكتابة فوق
+   التقدّم أصلاً، والحذفُ لا يزيده قدرة.
+
+   والرمزُ لا يُنسى هنا: إن فشل الحذفُ بقي معه ليُعيد المحاولة، ولا
+   يُقال له «حُذف» وهو باقٍ. وغيابُ الوثيقة نجاحٌ: لا شيء يُحذف. */
+export async function deleteRemote() {
+  const code = syncCode();
+  if (!validCode(code)) return {ok: false, why: 'لا رمز مزامنة'};
+  let res;
+  try { res = await call(BASE + code + '?key=' + API_KEY, {method: 'DELETE'}) }
+  catch (e) { logError('حذف المزامنة', e); return {ok: false, why: why(e)} }
+  if (!res.ok && res.status !== 404) {
+    logError('حذف المزامنة', 'HTTP ' + res.status);
+    return {ok: false, why: 'الوسيط ردّ بخطأ ' + res.status};
+  }
+  return {ok: true};
+}
+
 /* دورةٌ كاملة: اجلب، ادمج في الحالة، ثمّ ارفع المدموج.
 
    والرفعُ بعد الدمج لا قبله: فلو رفع كلُّ جهازٍ حالته أوّلاً لمحا

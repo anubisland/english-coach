@@ -41,9 +41,13 @@ service cloud.firestore {
       allow get: if code.size() == 12;
       allow create, update: if wellFormed();
 
-      /* التعداد ممنوع، والحذف ممنوع: المزامنة تكتب فوق، ولا تمحو —
-         فلا يستطيع من عرف الرمز أن يُفني تقدّم صاحبه بضغطةٍ واحدة. */
-      allow list, delete: if false;
+      /* والحذفُ بالرمز كالقراءة: حقُّ صاحب البيانات في محوها (وتشترطه
+         Google Play). ولا يُوسِّع شيئاً — من عرف الرمز كان يقدر أن
+         يكتب فوق التقدّم أصلاً. وget وحدها تُلزمه معرفةَ الرمز كاملاً. */
+      allow delete: if code.size() == 12;
+
+      /* والتعداد ممنوع: لا يُعرف رمزٌ إلّا ممّن أُعطيه. */
+      allow list: if false;
     }
 
     match /{document=**} {
