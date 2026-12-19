@@ -9,7 +9,7 @@ import {S, save, logError} from '../engine/state.js';
 import {hooks} from '../engine/bus.js';
 import {esc, ar, toast} from './ui.js';
 import {syncCode, syncOn, syncSeenAt, newCode, setSyncCode, forgetSync,
-        syncNow, CODE_LEN} from '../engine/sync.js';
+        syncNow, deleteRemote, CODE_LEN} from '../engine/sync.js';
 
 /* «شغّالة» لا تُقال لمجرّد وجود رمز: كانت تُقال فوق سطرٍ يقول «لم
    تُزامن بعد»، فيطمئنّ صاحبُها إلى خضرةٍ لا تدلّ على شيء. فالحالةُ
@@ -82,6 +82,9 @@ export function syncCard() {
     </div>
     <div class="row" style="justify-content:flex-start;margin-top:4px">
       <button class="btn ghost" style="color:var(--coral)" onclick="syncStop()">أوقف المزامنة على هذا الجهاز</button>
+    </div>
+    <div class="row" style="justify-content:flex-start;margin-top:4px">
+      <button class="btn ghost" style="color:var(--coral)" onclick="syncDelete()">احذف بياناتي من الوسيط</button>
     </div>`;
 }
 
@@ -132,6 +135,27 @@ export function syncStop() {
         + 'كتبتَ الرمز في مكانٍ آمن. متأكد؟')) return;
   forgetSync(); hooks.render();
   toast('أُوقفت المزامنة على هذا الجهاز');
+}
+
+/* الحذفُ من الوسيط ثمّ نسيانُ الرمز — بهذا الترتيب. فلو نُسي الرمز
+   أوّلاً ثمّ فشل الحذفُ لبقيت الوثيقةُ بلا مفتاحٍ يصل إليها أبداً.
+   ويُحرَس بـsyncBusy: رفعٌ جارٍ قد يُعيد كتابتها بعد حذفها. */
+export async function syncDelete() {
+  if (!syncOn()) { toast('المزامنة غير مُشغَّلة'); return }
+  if (S.syncBusy) { toast('المزامنة جاريةٌ الآن — جرّب بعد لحظة'); return }
+  if (typeof confirm === 'function'
+      && !confirm('ستُحذف نسخة تقدّمك من الوسيط نهائياً، ويُمحى رمزك من هذا الجهاز.\n'
+        + 'تقدّمك المحفوظ على هذا الجهاز يبقى. وأجهزتك الأخرى المربوطة بالرمز\n'
+        + 'قد تُعيد رفعه إن بقيت المزامنة عليها — فأوقفها هناك أيضاً. متأكد؟')) return;
+  S.syncBusy = true;
+  hooks.render();
+  let r;
+  try { r = await deleteRemote() }
+  catch (e) { logError('حذف المزامنة', e); r = {ok: false, why: 'عطلٌ غير متوقّع'} }
+  S.syncBusy = false;
+  if (r.ok) forgetSync();
+  hooks.render();
+  toast(r.ok ? 'حُذفت بياناتك من الوسيط وأُوقفت المزامنة' : 'تعذّر الحذف: ' + r.why);
 }
 
 /* هل يكتب المتعلّم الآن؟ إعادةُ الرسم تبني الشجرة من جديد، وما في
